@@ -258,6 +258,8 @@ section > .wrap { display: grid; gap: 28px; }
 .bms .pipe div { border: 1.5px solid var(--rule); background: var(--sheet); padding: 10px 14px; font-size: .9rem; }
 .bms .pipe div.me { background: var(--tint); }
 .bms .pipe span { text-align: center; color: var(--rule); font-size: .8rem; }
+.ai-points { display: grid; gap: 8px; padding-left: 1.2em; font-size: .93rem; }
+.ai-points b { color: var(--ink, inherit); }
 
 /* 技術・運用 */
 .spec { display: grid; grid-template-columns: max-content 1fr; gap: 0; border: 1px solid var(--rule-soft); background: var(--sheet); margin: 0; }
@@ -315,6 +317,7 @@ footer { padding-block: 40px 56px; border-top: 1px solid var(--rule-soft); font-
   <nav aria-label="ページ内">
     <a href="#features">特長</a>
     <a href="#functions">機能</a>
+    <a href="#ai">AI 取り込み</a>
     <a href="#price">料金</a>
     <a href="#faq">よくある質問</a>
     <a href="#start">はじめ方</a>
@@ -423,7 +426,7 @@ footer { padding-block: 40px 56px; border-top: 1px solid var(--rule-soft); font-
   <div class="wrap">
     <div class="prose" style="display:grid;gap:14px">
       <p class="label">特長</p>
-      <h2>基幹システムを 25 年近くつくってきた現場の知恵を、そのまま仕組みに。</h2>
+      <h2>基幹システムを 25 年以上つくってきた現場の知恵を、そのまま仕組みに。</h2>
     </div>
 
     <div class="feats">
@@ -508,6 +511,32 @@ footer { padding-block: 40px 56px; border-top: 1px solid var(--rule-soft); font-
         <li>経費精算</li>
         <li>EDI 連携</li>
       </ul>
+    </div>
+  </div>
+</section>
+
+<section id="ai">
+  <div class="wrap">
+    <div class="bms">
+      <div class="prose" style="display:grid;gap:14px">
+        <p class="label">注文の取り込み（AI・国産 LLM「PLaMo」）</p>
+        <h2>注文メールを貼るだけで、受注伝票の下書きに。</h2>
+        <p>取引先からのメールや FAX の文字起こし、電話のメモを受注の画面に貼り付けると、Preferred Networks の国産 LLM「PLaMo」が得意先・商品・数量・希望納期を読み取り、入力欄に入れます。単価は単価マスタから引きます。</p>
+        <ul class="ai-points">
+          <li><b>取り違えを防ぐ作り。</b>AI に任せるのは文章の読み取りだけです。得意先と商品は kaname がマスタと照らして決めるので、マスタに無いものや別の商品が入ることはありません。</li>
+          <li><b>迷ったところは「要確認」。</b>「いつもの」のように商品が決まらない行や、注文の単位と商品の単位が違う行は、黄色の印と理由を出します。</li>
+          <li><b>登録は人が行います。</b>AI が作るのは下書きまで。内容を確かめてから「作成」を押します。</li>
+          <li><b>送るのは注文文だけ。</b>取引先や商品のマスタは AI に送りません。</li>
+        </ul>
+        <p><small style="color:var(--muted)">デモサイトでは、ログインした利用者だけがお使いいただけます（ゲストの閲覧では使えません）。</small></p>
+      </div>
+      <div class="pipe" aria-label="取り込みの流れ">
+        <div>注文メール（架空の例）<br><small style="color:var(--muted)">「㈱○○商事の山田です。はさみ B813 を 2 個、来週の火曜までにお願いします。」</small></div>
+        <span>↓ PLaMo が読み取り</span>
+        <div>得意先「○○商事」・品名「はさみ B813」・数量 2・納期（日付に直す）</div>
+        <span>↓ kaname がマスタと照合し、単価を引く</span>
+        <div class="me"><b>kaname</b> の受注伝票の下書き<br><small style="color:var(--muted)">確認して「作成」</small></div>
+      </div>
     </div>
   </div>
 </section>
