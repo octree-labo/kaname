@@ -264,7 +264,7 @@ RESPONSE_SCHEMA: dict[str, Any] = {
         "customer_text": {"type": ["string", "null"], "description": "注文元の会社名だけ（原文の表記のまま。担当者名・あいさつは含めない）"},
         "delivery_date": {"type": ["string", "null"], "description": "希望納期を YYYY-MM-DD で。書かれていなければ null"},
         "delivery_text": {"type": ["string", "null"], "description": "納期・期限について書かれた部分の原文（例「来週の火曜（12/15）まで」）"},
-        "remarks": {"type": ["string", "null"], "description": "納品の時間帯・納品先・配送・支払など、明細と納期以外の連絡事項の要約"},
+        "remarks": {"type": ["string", "null"], "description": "注文文に書かれている、明細と納期以外の連絡事項（納品の時間帯・納品先・配送・支払など）の要約。書かれていなければ null"},
         "lines": {
             "type": "array",
             "items": {
@@ -294,7 +294,7 @@ SYSTEM_PROMPT = """あなたは卸売業の受注担当者のアシスタント�
 - 「いつもの」「先週と同じ」のように商品が特定できない表現は、そのまま item_text に入れ、uncertain を true にすること。
 - 数量は数値だけを quantity に入れ、単位は unit_text に入れること（例:「2ケース」→ quantity 2, unit_text "ケース"）。
 - 納期は delivery_date に YYYY-MM-DD で入れること。「12/15」のように日付が書かれていればその日付、「来週火曜」「月末まで」なら基準日をもとに直すこと。週は月曜始まり。直せなければ null にすること。
-- 「午前中」「午後着」のような時間帯の希望は remarks に入れること。
+- 納品の時間帯の希望が書かれていれば remarks に入れること。連絡事項が書かれていなければ remarks は null にすること。注文文に無いことを remarks に書かないこと。
 - 注文ではない行（あいさつ、署名など）は明細にしないこと。"""
 
 
@@ -356,6 +356,22 @@ def lookup_sales_price(db: Session, partner_id: int | None, product_id: int, as_
 # ------------------------------------------------------------
 # 本体
 # ------------------------------------------------------------
+def grounded(summary: str | None, source: str | None) -> bool:
+    """AI の要約が注文文に基づいているか（3文字の並びが一つでも注文文にあるか）。
+
+    注文文に無い連絡事項を AI が作ることがあったため、何の手がかりも無いものは捨てる。
+    source が無いとき（テストなど）は確かめない。
+    """
+    if not summary:
+        return False
+    if source is None:
+        return True
+    a, b = normalize(summary), normalize(source)
+    if len(a) < 3:
+        return a in b
+    return any(a[i : i + 3] in b for i in range(len(a) - 2))
+
+
 def build_draft(
     raw: dict[str, Any],
     partners: list[Candidate],
@@ -447,6 +463,7 @@ def build_draft(
         warnings.append("注文の明細を読み取れませんでした。")
 
     delivery_text = raw.get("delivery_text") or None
+    remarks = raw.get("remarks") or None
     delivery_date, delivery_note = resolve_delivery_date(
         raw.get("delivery_date"), delivery_text, source_text, base_date
     )
@@ -460,7 +477,7 @@ def build_draft(
         partner_matched_by=partner_match,
         delivery_date=delivery_date,
         delivery_text=delivery_text,
-        remarks=raw.get("remarks") or None,
+        remarks=remarks if grounded(remarks, source_text) else None,
         lines=lines,
         warnings=warnings,
     )
