@@ -20,6 +20,16 @@ export default function DashboardPage() {
         各業務モジュールへのショートカットです。
       </p>
 
+      <div role="note" className="mt-4 rounded-md border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+        <p className="font-medium">このサイトはデモ環境です</p>
+        <ul className="mt-1 list-disc space-y-0.5 pl-5">
+          <li>
+            テナント管理（会社ごとにデータを分ける仕組み）は入っていません。すべての利用者が同じデータを見て、編集します。
+          </li>
+          <li>実在の取引先・商品・個人情報など、本物の業務データは入力しないでください。</li>
+        </ul>
+      </div>
+
       <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {CARDS.map((card) => (
           <Link
