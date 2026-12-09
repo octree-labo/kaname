@@ -1,7 +1,7 @@
 """AI（PLaMo）を使う機能。
 
 注文文の取り込みは下書きを返すだけで、DB には書き込まない。
-そのためゲスト（表示専用）でも試せるが、外部APIの費用と乱用を抑えるため回数に上限を設ける。
+外部APIの費用と乱用を抑えるため、ログインした利用者だけが使える（ゲストは不可）。回数にも上限を設ける。
 """
 from __future__ import annotations
 
@@ -18,9 +18,9 @@ from ..config import settings
 from ..database import get_db
 from ..order_import import MAX_TEXT_LENGTH, import_order_text
 from ..plamo import JsonChatClient, PlamoClient, PlamoError, PlamoNotConfigured
-from ..security import SessionUser, get_viewer
+from ..security import SessionUser, get_current_user
 
-router = APIRouter(dependencies=[Depends(get_viewer)])
+router = APIRouter(dependencies=[Depends(get_current_user)])
 
 
 class RateLimiter:
@@ -87,7 +87,7 @@ def _limit_key(request: Request, viewer: SessionUser) -> str:
 def import_order_from_text(
     payload: schemas.OrderImportIn,
     request: Request,
-    viewer: SessionUser = Depends(get_viewer),
+    viewer: SessionUser = Depends(get_current_user),
     db: Session = Depends(get_db),
     client: JsonChatClient = Depends(get_plamo_client),
 ):
