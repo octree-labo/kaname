@@ -15,7 +15,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app import order_import, schemas
-from app.order_import import Candidate, best_match, build_draft, normalize_company, shortlist
+from app.order_import import Candidate, build_draft, normalize_company, resolve
 from app.plamo import PlamoClient, PlamoError, PlamoNotConfigured
 from app.routers import ai
 from app.security import SessionUser, get_viewer
@@ -46,36 +46,34 @@ def test_normalize_company_ignores_legal_suffix_and_width():
     assert normalize_company("（有）道後フーズ様") == "道後フーズ"
 
 
-def test_best_match_company():
-    found, score = best_match("㈱松山商事", PARTNERS, 0.6, company=True)
+def test_resolve_exact_company_name():
+    found, how, notes = resolve("㈱松山商事", PARTNERS, 0.6, company=True)
     assert found is not None and found.code == "C001"
-    assert score >= 0.9
+    assert how == "exact" and notes == []
 
 
-def test_best_match_returns_none_below_threshold():
-    found, _ = best_match("まったく別の会社", PARTNERS, 0.6, company=True)
-    assert found is None
+def test_resolve_returns_none_below_threshold():
+    found, how, _ = resolve("まったく別の会社", PARTNERS, 0.6, company=True)
+    assert found is None and how is None
 
 
-def test_shortlist_keeps_related_candidates_first():
-    many = [Candidate(id=i, code=f"X{i:03d}", name=f"無関係な商品{i}") for i in range(50)] + PRODUCTS
-    picked = shortlist(many, "みかんジュースを10本お願いします", 5)
-    assert len(picked) == 5
-    assert picked[0].code == "P100"
+def test_resolve_partial_name_is_fuzzy():
+    found, how, notes = resolve("みかんゼリー", PRODUCTS, 0.5)
+    assert found is not None and found.code == "P101"
+    assert how == "fuzzy" and "名前の近さで選びました" in notes
 
 
 # ------------------------------------------------------------
 # PLaMo の応答とマスタの突き合わせ
 # ------------------------------------------------------------
-def test_build_draft_uses_codes_chosen_by_ai_and_price_master():
+def test_build_draft_matches_names_and_uses_price_master():
     raw = {
         "customer_text": "松山商事",
-        "customer_code": "C001",
         "delivery_date": "2026-12-15",
         "delivery_text": "来週火曜まで",
         "remarks": "午前中着希望",
         "lines": [
-            {"item_text": "みかんジュース1L", "product_code": "P100", "quantity": 24, "unit_text": "本",
+            {"item_text": "みかんジュース1L", "quantity": 24, "unit_text": "本",
              "unit_price": None, "uncertain": False},
         ],
     }
@@ -85,32 +83,31 @@ def test_build_draft_uses_codes_chosen_by_ai_and_price_master():
         return Decimal("180")
 
     draft = build_draft(raw, PARTNERS, PRODUCTS, price, BASE)
-    assert draft.partner_id == 1 and draft.partner_matched_by == "ai"
+    assert draft.partner_id == 1 and draft.partner_matched_by == "exact"
     assert draft.delivery_date == date(2026, 12, 15)
     assert draft.remarks == "午前中着希望"
     line = draft.lines[0]
-    assert line.product_id == 10 and line.matched_by == "ai"
+    assert line.product_id == 10 and line.matched_by == "exact"
     assert line.quantity == Decimal("24")
     assert line.unit_price == Decimal("180") and line.price_source == "price_master"
     assert line.needs_review is False
     assert draft.warnings == []
 
 
-def test_build_draft_rejects_codes_not_in_master_and_falls_back_to_name():
+def test_build_draft_flags_partial_names_for_review():
     raw = {
         "customer_text": "㈱松山商事",
-        "customer_code": "C999",  # マスタに無いコード（AIの作り話）
         "delivery_date": None,
         "delivery_text": None,
         "remarks": None,
         "lines": [
-            {"item_text": "みかんゼリー", "product_code": "P999", "quantity": 3, "unit_text": "箱",
+            {"item_text": "みかんゼリー", "quantity": 3, "unit_text": "箱",
              "unit_price": 1200, "uncertain": False},
         ],
     }
     draft = build_draft(raw, PARTNERS, PRODUCTS, no_price, BASE)
-    assert draft.partner_id == 1 and draft.partner_matched_by == "fuzzy"
-    assert any("確認してください" in w for w in draft.warnings)
+    assert draft.partner_id == 1 and draft.partner_matched_by == "exact"
+    assert draft.warnings == []
     line = draft.lines[0]
     assert line.product_id == 11 and line.matched_by == "fuzzy"
     assert line.needs_review is True
@@ -121,16 +118,15 @@ def test_build_draft_rejects_codes_not_in_master_and_falls_back_to_name():
 def test_build_draft_flags_unknown_item_unit_mismatch_and_missing_quantity():
     raw = {
         "customer_text": None,
-        "customer_code": None,
         "delivery_date": "来週",  # 日付として読めない
         "delivery_text": "来週",
         "remarks": None,
         "lines": [
-            {"item_text": "いつもの", "product_code": None, "quantity": 2, "unit_text": "ケース",
+            {"item_text": "いつもの", "quantity": 2, "unit_text": "ケース",
              "unit_price": None, "uncertain": True},
-            {"item_text": "みかんジュース", "product_code": "P100", "quantity": 2, "unit_text": "ケース",
+            {"item_text": "みかんジュース", "quantity": 2, "unit_text": "ケース",
              "unit_price": None, "uncertain": False},
-            {"item_text": "今治タオル", "product_code": "P200", "quantity": None, "unit_text": None,
+            {"item_text": "今治タオル", "quantity": None, "unit_text": None,
              "unit_price": None, "uncertain": False},
         ],
     }
@@ -148,9 +144,8 @@ def test_build_draft_flags_unknown_item_unit_mismatch_and_missing_quantity():
 
 
 def test_build_draft_ignores_broken_values():
-    raw = {"customer_code": None, "lines": ["壊れた行", {"item_text": "みかんジュース", "product_code": "P100",
-                                                       "quantity": -5, "unit_text": None, "unit_price": "abc",
-                                                       "uncertain": False}]}
+    raw = {"lines": ["壊れた行", {"item_text": "みかんジュース", "quantity": -5, "unit_text": None,
+                                "unit_price": "abc", "uncertain": False}]}
     draft = build_draft(raw, PARTNERS, PRODUCTS, no_price, BASE)
     assert len(draft.lines) == 1
     assert draft.lines[0].quantity is None  # マイナスは受け付けない
@@ -162,11 +157,9 @@ def test_build_draft_warns_when_no_lines():
     assert any("明細を読み取れませんでした" in w for w in draft.warnings)
 
 
-def test_user_prompt_contains_base_date_and_candidates():
-    prompt = order_import.build_user_prompt("注文です", BASE, PARTNERS[:1], PRODUCTS[:1])
+def test_user_prompt_contains_base_date_and_text():
+    prompt = order_import.build_user_prompt("注文です", BASE)
     assert "2026-12-09（水曜日）" in prompt
-    assert "C001\t株式会社松山商事" in prompt
-    assert "P100\tみかんジュース 1L\t本" in prompt
     assert "<<<\n注文です\n>>>" in prompt
 
 
@@ -287,15 +280,15 @@ def test_endpoint_maps_plamo_errors(api_client, monkeypatch):
     assert api_client.post("/api/orders/import-text", json={"text": "注文"}).status_code == 503
 
 
-def test_import_order_text_passes_masters_to_plamo(monkeypatch):
+def test_import_order_text_sends_only_text_and_matches_locally(monkeypatch):
     captured = {}
 
     class Recorder:
         def chat_json(self, messages, schema, schema_name):
             captured["messages"] = messages
             captured["schema_name"] = schema_name
-            return {"customer_code": "C001", "customer_text": "松山商事",
-                    "lines": [{"item_text": "ゼリー", "product_code": "P101", "quantity": 1, "unit_text": "箱",
+            return {"customer_text": "松山商事",
+                    "lines": [{"item_text": "ゼリー", "quantity": 1, "unit_text": "箱",
                                "unit_price": None, "uncertain": False}]}
 
     monkeypatch.setattr(order_import, "load_partner_candidates", lambda db: PARTNERS)
@@ -303,13 +296,15 @@ def test_import_order_text_passes_masters_to_plamo(monkeypatch):
     monkeypatch.setattr(order_import, "lookup_sales_price", lambda db, pid, prod, d: Decimal("980"))
     draft = order_import.import_order_text(None, Recorder(), "ゼリー1箱", BASE)
     assert captured["schema_name"] == "order_draft"
-    assert "C002\t有限会社道後フーズ" in captured["messages"][1]["content"]
+    # マスタ（得意先・商品）は PLaMo に送らない
+    assert "道後フーズ" not in captured["messages"][1]["content"]
+    assert "product_code" not in json.dumps(order_import.RESPONSE_SCHEMA)
     assert json.dumps(order_import.RESPONSE_SCHEMA)  # スキーマが JSON にできること
     assert draft.partner_id == 1 and draft.lines[0].unit_price == Decimal("980")
 
 
 # ------------------------------------------------------------
-# 本物の PLaMo で起きた取り違え（2026-12-09 に本番で確認）
+# 本物の PLaMo で起きた読み取り（2026-12-09 に本番で確認）
 # ------------------------------------------------------------
 REAL_PARTNERS = [
     Candidate(id=74, code="P0074", name="有限会社吉田保険"),
@@ -328,34 +323,41 @@ REAL_TEXT = (
     "納期は来週の火曜（12/15）までにお願いできますでしょうか。\n納品は午前中だと助かります。\n"
 )
 REAL_RAW = {
-    # 会社名の欄に文章を丸ごと入れ、別の得意先のコードを返した
+    # 会社名の欄に文章を丸ごと入れた
     "customer_text": "(有)岡田食品の伊藤 千代です。下記の通り注文いたします。",
-    "customer_code": "P0074",
     "delivery_date": None,
     "delivery_text": "午前中",
     "remarks": None,
     "lines": [
-        {"item_text": "ファイルボックス", "product_code": "PR0078", "quantity": 9, "unit_text": "個",
+        {"item_text": "ファイルボックス", "quantity": 9, "unit_text": "個",
          "unit_price": None, "uncertain": False},
-        # 型番を落とし、別の商品のコードを返した
-        {"item_text": "はさみ", "product_code": "PR0053", "quantity": 2, "unit_text": "個",
+        # 型番を落とした
+        {"item_text": "はさみ", "quantity": 2, "unit_text": "個",
          "unit_price": None, "uncertain": False},
     ],
 }
 
 
-def test_build_draft_replaces_wrong_codes_returned_by_ai():
+def test_build_draft_completes_dropped_names_from_order_text():
     draft = build_draft(REAL_RAW, REAL_PARTNERS, REAL_PRODUCTS, no_price, BASE, source_text=REAL_TEXT)
-    assert draft.partner_id == 81 and draft.partner_matched_by == "fuzzy"
-    assert any("「有限会社岡田食品」としました" in w and "選び直しました" in w for w in draft.warnings)
+    # 会社名は文章の中にそのまま書かれているので、はっきり一致
+    assert draft.partner_id == 81 and draft.partner_matched_by == "exact"
+    assert draft.warnings == []
 
     box, scissors = draft.lines
-    # 型番まで注文文と合うので、AI の選択をそのまま使う
-    assert box.product_id == 78 and box.matched_by == "ai" and box.needs_review is False
-    # AI が選んだコピー用紙は外し、注文文の「はさみ B813」で選び直す
-    assert scissors.product_id == 60 and scissors.matched_by == "fuzzy"
-    assert scissors.needs_review is True
-    assert any("コピー用紙" in n for n in scissors.notes)
+    # AI が型番を落としても、注文文に「D576」「B813」があるので一つに決まる
+    assert box.product_id == 78 and box.matched_by == "exact" and box.needs_review is False
+    assert scissors.product_id == 60 and scissors.matched_by == "exact" and scissors.needs_review is False
+
+
+def test_build_draft_does_not_confuse_sibling_lines():
+    text = "はさみ B813を2個、はさみ C120を3個"
+    raw = {"customer_text": None, "lines": [
+        {"item_text": "はさみ B813", "quantity": 2, "unit_text": "個", "unit_price": None, "uncertain": False},
+        {"item_text": "はさみ C120", "quantity": 3, "unit_text": "個", "unit_price": None, "uncertain": False},
+    ]}
+    draft = build_draft(raw, REAL_PARTNERS, REAL_PRODUCTS, no_price, BASE, source_text=text)
+    assert [(l.product_id, l.matched_by) for l in draft.lines] == [(60, "exact"), (61, "exact")]
 
 
 def test_build_draft_reads_delivery_date_from_text_when_ai_misses_it():
@@ -370,8 +372,8 @@ def test_build_draft_prefers_explicit_date_over_ai_date():
     assert any("2026-12-15" in w for w in draft.warnings)
 
 
-def test_build_draft_drops_ai_code_that_matches_nothing():
-    raw = dict(REAL_RAW, lines=[{"item_text": "ホチキス", "product_code": "PR0053", "quantity": 1,
+def test_build_draft_leaves_unknown_product_blank():
+    raw = dict(REAL_RAW, lines=[{"item_text": "ホチキス", "quantity": 1,
                                  "unit_text": "個", "unit_price": None, "uncertain": False}])
     draft = build_draft(raw, REAL_PARTNERS, REAL_PRODUCTS, no_price, BASE, source_text="ホチキス1個")
     line = draft.lines[0]
@@ -379,11 +381,11 @@ def test_build_draft_drops_ai_code_that_matches_nothing():
 
 
 def test_build_draft_flags_ambiguous_names():
-    raw = dict(REAL_RAW, lines=[{"item_text": "はさみ", "product_code": None, "quantity": 1,
+    raw = dict(REAL_RAW, lines=[{"item_text": "はさみ", "quantity": 1,
                                  "unit_text": "個", "unit_price": None, "uncertain": False}])
     draft = build_draft(raw, REAL_PARTNERS, REAL_PRODUCTS, no_price, BASE, source_text="はさみを1個")
     line = draft.lines[0]
-    assert line.product_id in (60, 61) and line.needs_review is True
+    assert line.product_id in (60, 61) and line.matched_by == "fuzzy" and line.needs_review is True
     assert any("複数" in n for n in line.notes)
 
 
