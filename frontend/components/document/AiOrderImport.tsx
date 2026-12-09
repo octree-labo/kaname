@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { useCurrentUser } from "@/lib/useCurrentUser";
+import { useGuestGuard } from "@/lib/useGuestGuard";
+import { GuestBlockedModal } from "@/components/GuestBlockedModal";
 import { api, ApiError } from "@/lib/api";
 import type { OrderImportOut, PartnerWithCurrentDetailOut, ProductOut } from "@/lib/types";
 
@@ -68,7 +69,7 @@ export function AiOrderImport({
   orderDate: string;
   onImport: (draft: OrderImportOut) => void;
 }) {
-  const { isGuest } = useCurrentUser();
+  const { isGuest, blocked, setBlocked, guard } = useGuestGuard();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [loading, setLoading] = useState(false);
@@ -76,7 +77,7 @@ export function AiOrderImport({
   const [result, setResult] = useState<OrderImportOut | null>(null);
 
   async function handleImport() {
-    if (isGuest) return;
+    if (guard()) return;
     setError(null);
     setLoading(true);
     try {
@@ -147,8 +148,7 @@ export function AiOrderImport({
         <button
           type="button"
           onClick={handleImport}
-          disabled={isGuest || loading || text.trim() === ""}
-          title={isGuest ? "ゲストモードでは使えません" : undefined}
+          disabled={loading || (!isGuest && text.trim() === "")}
           className="rounded-md bg-violet-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-violet-600 disabled:opacity-50"
         >
           {loading ? "読み取り中…" : "読み取って入力欄に入れる"}
@@ -161,6 +161,12 @@ export function AiOrderImport({
         </p>
       )}
       {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
+      <GuestBlockedModal
+        open={blocked}
+        onClose={() => setBlocked(false)}
+        title="ゲストモードでは使えません"
+        message="「読み取って入力欄に入れる」は外部のAI（PLaMo）を使うため、ログインした利用者だけがご利用いただけます。ログインしてからお試しください。"
+      />
 
       {result && !loading && (
         <div className="mt-3 rounded-md border border-violet-200 bg-white p-3 text-xs text-slate-700">
