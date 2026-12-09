@@ -397,8 +397,8 @@ export interface OrderImportLineOut {
   unitPrice: string | null;
   /** price_master: 販売単価マスタ / order_text: 注文文に書かれた単価 */
   priceSource: "price_master" | "order_text" | null;
-  /** ai: PLaMo がコードを選んだ / fuzzy: 名前の近さで探した */
-  matchedBy: "ai" | "fuzzy" | null;
+  /** exact: 名前がはっきり一致 / fuzzy: 名前の近さで探した（要確認） */
+  matchedBy: "exact" | "fuzzy" | null;
   needsReview: boolean;
   notes: string[];
 }
@@ -409,7 +409,7 @@ export interface OrderImportOut {
   partnerCode: string | null;
   partnerName: string | null;
   customerText: string | null;
-  partnerMatchedBy: "ai" | "fuzzy" | null;
+  partnerMatchedBy: "exact" | "fuzzy" | null;
   deliveryDate: string | null;
   deliveryText: string | null;
   remarks: string | null;
