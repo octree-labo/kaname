@@ -18,7 +18,7 @@ from app import order_import, schemas
 from app.order_import import Candidate, build_draft, normalize_company, resolve
 from app.plamo import PlamoClient, PlamoError, PlamoNotConfigured
 from app.routers import ai
-from app.security import SessionUser, get_viewer
+from app.security import SessionUser, get_current_user
 from app.database import get_db
 
 PARTNERS = [
@@ -231,11 +231,26 @@ class FakeClient:
 def api_client(monkeypatch):
     app = FastAPI()
     app.include_router(ai.router, prefix="/api")
-    app.dependency_overrides[get_viewer] = lambda: SessionUser(id=None, email=None, name="ゲスト", role="guest")
+    app.dependency_overrides[get_current_user] = lambda: SessionUser(
+        id=1, email="user@example.test", name="利用者", role="member"
+    )
     app.dependency_overrides[get_db] = lambda: None
     app.dependency_overrides[ai.get_plamo_client] = lambda: FakeClient()
     monkeypatch.setattr(ai, "limiter", ai.RateLimiter(per_window=100, window_seconds=60, daily_limit=100))
     return TestClient(app)
+
+
+def test_endpoint_rejects_guest():
+    """ゲスト（ログインしていない）は使えない。"""
+    from starlette.middleware.sessions import SessionMiddleware
+
+    app = FastAPI()
+    app.add_middleware(SessionMiddleware, secret_key="test")
+    app.include_router(ai.router, prefix="/api")
+    app.dependency_overrides[get_db] = lambda: None
+    app.dependency_overrides[ai.get_plamo_client] = lambda: FakeClient()
+    res = TestClient(app).post("/api/orders/import-text", json={"text": "みかんジュース 10本"})
+    assert res.status_code == 401
 
 
 def test_endpoint_returns_draft(api_client, monkeypatch):

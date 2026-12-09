@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useCurrentUser } from "@/lib/useCurrentUser";
 import { api, ApiError } from "@/lib/api";
 import type { OrderImportOut, PartnerWithCurrentDetailOut, ProductOut } from "@/lib/types";
 
@@ -67,6 +68,7 @@ export function AiOrderImport({
   orderDate: string;
   onImport: (draft: OrderImportOut) => void;
 }) {
+  const { isGuest } = useCurrentUser();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [loading, setLoading] = useState(false);
@@ -74,6 +76,7 @@ export function AiOrderImport({
   const [result, setResult] = useState<OrderImportOut | null>(null);
 
   async function handleImport() {
+    if (isGuest) return;
     setError(null);
     setLoading(true);
     try {
@@ -144,13 +147,19 @@ export function AiOrderImport({
         <button
           type="button"
           onClick={handleImport}
-          disabled={loading || text.trim() === ""}
+          disabled={isGuest || loading || text.trim() === ""}
+          title={isGuest ? "ゲストモードでは使えません" : undefined}
           className="rounded-md bg-violet-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-violet-600 disabled:opacity-50"
         >
           {loading ? "読み取り中…" : "読み取って入力欄に入れる"}
         </button>
       </div>
 
+      {isGuest && (
+        <p className="mt-2 text-xs text-slate-600">
+          ゲストモードでは「読み取って入力欄に入れる」は使えません。ログインするとお試しいただけます。
+        </p>
+      )}
       {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
 
       {result && !loading && (
