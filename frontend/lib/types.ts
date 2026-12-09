@@ -384,3 +384,35 @@ export interface InventoryMovementOut {
   migrated: boolean;
   createdAt: string;
 }
+
+/** 注文文から作った受注伝票の下書きの明細（PLaMo） */
+export interface OrderImportLineOut {
+  itemText: string;
+  productId: number | null;
+  productCode: string | null;
+  productName: string | null;
+  productUnit: string | null;
+  quantity: string | null;
+  unitText: string | null;
+  unitPrice: string | null;
+  /** price_master: 販売単価マスタ / order_text: 注文文に書かれた単価 */
+  priceSource: "price_master" | "order_text" | null;
+  /** ai: PLaMo がコードを選んだ / fuzzy: 名前の近さで探した */
+  matchedBy: "ai" | "fuzzy" | null;
+  needsReview: boolean;
+  notes: string[];
+}
+
+/** 注文文から作った受注伝票の下書き（POST /api/orders/import-text） */
+export interface OrderImportOut {
+  partnerId: number | null;
+  partnerCode: string | null;
+  partnerName: string | null;
+  customerText: string | null;
+  partnerMatchedBy: "ai" | "fuzzy" | null;
+  deliveryDate: string | null;
+  deliveryText: string | null;
+  remarks: string | null;
+  lines: OrderImportLineOut[];
+  warnings: string[];
+}
