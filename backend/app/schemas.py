@@ -619,3 +619,42 @@ class InventoryMovementOut(CamelModel):
     document_date: date | None = None
     migrated: bool
     created_at: datetime
+
+
+# ------------------------------------------------------------
+# 注文文からの受注取り込み（PLaMo）
+# ------------------------------------------------------------
+class OrderImportIn(CamelModel):
+    text: str
+    # 納期の「来週火曜」などを日付に直すときの基準日。省略時は今日。
+    order_date: date | None = None
+
+
+class OrderImportLineOut(CamelModel):
+    item_text: str
+    product_id: int | None = None
+    product_code: str | None = None
+    product_name: str | None = None
+    product_unit: str | None = None
+    quantity: Decimal | None = None
+    unit_text: str | None = None
+    unit_price: Decimal | None = None
+    # price_master: 販売単価マスタ / order_text: 注文文に書かれた単価
+    price_source: str | None = None
+    # ai: PLaMo がコードを選んだ / fuzzy: 名前の近さで探した
+    matched_by: str | None = None
+    needs_review: bool = False
+    notes: list[str] = []
+
+
+class OrderImportOut(CamelModel):
+    partner_id: int | None = None
+    partner_code: str | None = None
+    partner_name: str | None = None
+    customer_text: str | None = None
+    partner_matched_by: str | None = None
+    delivery_date: date | None = None
+    delivery_text: str | None = None
+    remarks: str | None = None
+    lines: list[OrderImportLineOut]
+    warnings: list[str] = []

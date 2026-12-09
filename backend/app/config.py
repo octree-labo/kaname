@@ -27,6 +27,16 @@ class Settings(BaseSettings):
     cookie_domain: str | None = ".ajesta.work"
     cookie_secure: bool = True
 
+    # PLaMo API（注文文からの受注取り込み）。キーが空ならAI機能は使えない（503を返す）。
+    plamo_api_key: str = ""
+    plamo_base_url: str = "https://api.platform.preferredai.jp/v1"
+    plamo_model: str = "plamo-3.1-prime"
+    plamo_timeout_seconds: float = 60.0
+    # 注文文から取り込む回数の上限（ユーザーまたはゲストごと / 全体の1日あたり）
+    ai_import_limit_per_window: int = 10
+    ai_import_window_seconds: int = 600
+    ai_import_daily_limit: int = 300
+
     @property
     def owner_emails(self) -> set[str]:
         return {e.strip().lower() for e in self.owner_emails_raw.split(",") if e.strip()}

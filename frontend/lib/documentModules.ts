@@ -26,6 +26,8 @@ export interface DocumentModuleConfig {
   hasWarehouse?: boolean;
   /** 在庫の動き（例: 入庫）。倉庫の欄の見出しに使う */
   warehouseLabel?: string;
+  /** 注文文（メール・FAX・電話メモ）から AI で明細を取り込めるか（受注のみ） */
+  aiTextImport?: boolean;
 }
 
 export const ordersModule: DocumentModuleConfig = {
@@ -42,6 +44,7 @@ export const ordersModule: DocumentModuleConfig = {
   upstreamLabel: "見積明細ID（任意）",
   openLinesKind: "quotation",
   upstreamDocLabel: "見積",
+  aiTextImport: true,
 };
 
 export const purchaseOrdersModule: DocumentModuleConfig = {

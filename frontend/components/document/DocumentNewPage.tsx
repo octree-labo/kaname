@@ -11,7 +11,8 @@ import { useGuestGuard } from "@/lib/useGuestGuard";
 import { GuestBlockedModal } from "@/components/GuestBlockedModal";
 import { UpstreamImport } from "@/components/document/UpstreamImport";
 import { WarehouseSelect } from "@/components/WarehouseSelect";
-import type { OpenLineOut } from "@/lib/types";
+import { AiOrderImport } from "@/components/document/AiOrderImport";
+import type { OpenLineOut, OrderImportOut } from "@/lib/types";
 
 function today(): string {
   return new Date().toISOString().slice(0, 10);
@@ -22,6 +23,8 @@ interface ProductLineRow extends ProductLineValue {
   warehouseId?: string;
   /** 取り込んだ上位明細の表示（例: SO000012-1） */
   upstreamText?: string;
+  /** 注文文から取り込んだ行の、元の表現と確認してほしい点 */
+  aiSource?: { itemText: string; needsReview: boolean; notes: string[] };
 }
 
 interface AmountLineRow {
@@ -84,6 +87,20 @@ export function DocumentNewPage({ config }: { config: DocumentModuleConfig }) {
     }
   }
 
+  function importAiDraft(draft: OrderImportOut) {
+    if (draft.partnerId) setPartnerId(String(draft.partnerId));
+    const rows: ProductLineRow[] = draft.lines.map((l) => ({
+      productId: l.productId ? String(l.productId) : "",
+      quantity: l.quantity !== null ? String(Number(l.quantity)) : "",
+      unitPrice: l.unitPrice !== null ? String(Number(l.unitPrice)) : "",
+      amount: "",
+      upstreamLineId: "",
+      aiSource: { itemText: l.itemText, needsReview: l.needsReview, notes: l.notes },
+    }));
+    // 取り込み直したときに前回の取り込み分が重ならないよう、AIで入れた行と空行は置き換える
+    setProductLines((prev) => [...prev.filter((l) => !isBlankProductRow(l) && !l.aiSource), ...rows]);
+  }
+
   function removeLine(index: number) {
     if (config.lineKind === "product") {
       setProductLines((prev) => prev.filter((_, i) => i !== index));
@@ -132,6 +149,12 @@ export function DocumentNewPage({ config }: { config: DocumentModuleConfig }) {
       <GuestBlockedModal open={blocked} onClose={() => setBlocked(false)} />
       <h1 className="text-xl font-semibold text-slate-900">{config.label} 新規作成</h1>
 
+      {config.aiTextImport && config.lineKind === "product" && (
+        <div className="mt-4">
+          <AiOrderImport orderDate={date} onImport={importAiDraft} />
+        </div>
+      )}
+
       <form onSubmit={handleSubmit} className="mt-6 space-y-5">
         <div className="grid grid-cols-2 gap-4">
           <div>
@@ -167,54 +190,76 @@ export function DocumentNewPage({ config }: { config: DocumentModuleConfig }) {
           <div className="mt-2 space-y-2">
             {config.lineKind === "product"
               ? productLines.map((line, i) => (
-                  <div key={i} className="flex items-end gap-2 rounded-md border border-slate-200 p-3">
-                    <ProductLineFields
-                      value={line}
-                      onChange={(next) =>
-                        setProductLines((prev) =>
-                          prev.map((l, idx) =>
-                            idx === i
-                              ? { ...next, upstreamLineId: l.upstreamLineId, upstreamText: l.upstreamText, warehouseId: l.warehouseId }
-                              : l
-                          )
-                        )
-                      }
-                    />
-                    {config.hasWarehouse && (
-                      <div className="w-36">
-                        <label className="block text-xs text-slate-600">{config.warehouseLabel}</label>
-                        <WarehouseSelect
-                          value={line.warehouseId ?? ""}
-                          onChange={(v) =>
-                            setProductLines((prev) => prev.map((l, idx) => (idx === i ? { ...l, warehouseId: v } : l)))
-                          }
-                        />
-                      </div>
-                    )}
-                    {config.upstreamLineField && (
-                      <div className="w-40">
-                        <label className="block text-xs text-slate-600">{config.upstreamLabel}</label>
-                        <input
-                          value={line.upstreamLineId}
-                          onChange={(e) =>
-                            setProductLines((prev) =>
-                              prev.map((l, idx) => (idx === i ? { ...l, upstreamLineId: e.target.value, upstreamText: undefined } : l))
-                            )
-                          }
-                          className="mt-1 w-full"
-                        />
-                        {line.upstreamText && (
-                          <p className="mt-0.5 text-[11px] text-sky-700">連携: {line.upstreamText}</p>
+                  <div
+                    key={i}
+                    className={`rounded-md border p-3 ${
+                      line.aiSource?.needsReview ? "border-amber-300 bg-amber-50" : "border-slate-200"
+                    }`}
+                  >
+                    {line.aiSource && (
+                      <p className="mb-2 text-xs text-slate-600">
+                        <span className="text-violet-700">注文文:</span> 「{line.aiSource.itemText}」
+                        {line.aiSource.needsReview && <span className="ml-2 font-medium text-amber-800">要確認</span>}
+                        {line.aiSource.notes.length > 0 && (
+                          <span className="ml-2 text-amber-800">{line.aiSource.notes.join(" / ")}</span>
                         )}
-                      </div>
+                      </p>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => removeLine(i)}
-                      className="rounded-md border border-slate-300 px-2 py-1.5 text-xs text-slate-600 hover:bg-slate-100"
-                    >
-                      削除
-                    </button>
+                    <div className="flex items-end gap-2">
+                      <ProductLineFields
+                        value={line}
+                        onChange={(next) =>
+                          setProductLines((prev) =>
+                            prev.map((l, idx) =>
+                              idx === i
+                                ? {
+                                    ...next,
+                                    upstreamLineId: l.upstreamLineId,
+                                    upstreamText: l.upstreamText,
+                                    warehouseId: l.warehouseId,
+                                    aiSource: l.aiSource,
+                                  }
+                                : l
+                            )
+                          )
+                        }
+                      />
+                      {config.hasWarehouse && (
+                        <div className="w-36">
+                          <label className="block text-xs text-slate-600">{config.warehouseLabel}</label>
+                          <WarehouseSelect
+                            value={line.warehouseId ?? ""}
+                            onChange={(v) =>
+                              setProductLines((prev) => prev.map((l, idx) => (idx === i ? { ...l, warehouseId: v } : l)))
+                            }
+                          />
+                        </div>
+                      )}
+                      {config.upstreamLineField && (
+                        <div className="w-40">
+                          <label className="block text-xs text-slate-600">{config.upstreamLabel}</label>
+                          <input
+                            value={line.upstreamLineId}
+                            onChange={(e) =>
+                              setProductLines((prev) =>
+                                prev.map((l, idx) => (idx === i ? { ...l, upstreamLineId: e.target.value, upstreamText: undefined } : l))
+                              )
+                            }
+                            className="mt-1 w-full"
+                          />
+                          {line.upstreamText && (
+                            <p className="mt-0.5 text-[11px] text-sky-700">連携: {line.upstreamText}</p>
+                          )}
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => removeLine(i)}
+                        className="rounded-md border border-slate-300 px-2 py-1.5 text-xs text-slate-600 hover:bg-slate-100"
+                      >
+                        削除
+                      </button>
+                    </div>
                   </div>
                 ))
               : amountLines.map((line, i) => (
