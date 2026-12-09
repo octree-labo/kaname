@@ -402,3 +402,14 @@ def test_build_draft_flags_ambiguous_names():
 )
 def test_find_dates(text, explicit, relative):
     assert order_import.find_dates(text, BASE) == (explicit, relative)
+
+
+def test_build_draft_drops_remarks_not_in_order_text():
+    text = "岡田食品 御中\nはさみ B813 5個\n12月18日着でお願いします。"
+    raw = {"customer_text": "岡田食品", "remarks": "午前中", "lines": [
+        {"item_text": "はさみ B813", "quantity": 5, "unit_text": "個", "unit_price": None, "uncertain": False}]}
+    assert build_draft(raw, REAL_PARTNERS, REAL_PRODUCTS, no_price, BASE, source_text=text).remarks is None
+
+    raw["remarks"] = "納品は午前中希望"
+    text2 = text + "\n納品は午前中だと助かります。"
+    assert build_draft(raw, REAL_PARTNERS, REAL_PRODUCTS, no_price, BASE, source_text=text2).remarks == "納品は午前中希望"
