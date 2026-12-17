@@ -215,7 +215,11 @@ def find_dates(text: str | None, base_date: date) -> tuple[list[date], list[date
 def resolve_delivery_date(
     ai_value: Any, delivery_text: str | None, source: str | None, base_date: date
 ) -> tuple[date | None, str | None]:
-    """AI の納期を注文文の日付で確かめる。戻り値: (納期, 注意書き)"""
+    """AI の納期を注文文の日付で確かめる。戻り値: (納期, 注意書き)
+
+    注文文にはっきりした日付が1つだけあればそれを使う。日付が無く「来週の火曜」などの言い方が
+    1つだけなら、基準日から手元で求めた日付を使う。AI の値と違えば注意書きを付ける。
+    """
     ai_date = _to_date(ai_value)
     explicit, relative = find_dates(delivery_text, base_date)
     if not explicit and not relative:
@@ -229,7 +233,13 @@ def resolve_delivery_date(
                 f"（AIの読み取りは {ai_date.isoformat()}）。確認してください。"
             )
         return ai_date, None
-    if ai_date is None and not explicit and len(relative) == 1:
+    # 「来週の火曜」「明日」などは、AI の計算より手元の計算を信じる（AI が曜日を取り違えることがあるため）
+    if not explicit and len(relative) == 1:
+        if ai_date is not None and ai_date != relative[0]:
+            return relative[0], (
+                f"希望納期は注文文の言い方から {relative[0].isoformat()} にしました"
+                f"（AIの読み取りは {ai_date.isoformat()}）。確認してください。"
+            )
         return relative[0], None
     return ai_date, None
 
