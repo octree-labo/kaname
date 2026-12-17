@@ -37,9 +37,25 @@ class Settings(BaseSettings):
     ai_import_window_seconds: int = 600
     ai_import_daily_limit: int = 300
 
+    # MCP サーバー（/api/mcp/）。トークンが空なら MCP は使えない（503）。
+    mcp_api_token: str = ""
+    # DNS リバインディング対策で受け付ける Host / Origin（カンマ区切り。ポートは * で任意）
+    mcp_allowed_hosts_raw: str = Field(default="kaname.ajesta.work,localhost:*,127.0.0.1:*", alias="MCP_ALLOWED_HOSTS")
+    mcp_allowed_origins_raw: str = Field(
+        default="https://kaname.ajesta.work,http://localhost:*,http://127.0.0.1:*", alias="MCP_ALLOWED_ORIGINS"
+    )
+
     @property
     def owner_emails(self) -> set[str]:
         return {e.strip().lower() for e in self.owner_emails_raw.split(",") if e.strip()}
+
+    @property
+    def mcp_allowed_hosts(self) -> list[str]:
+        return [h.strip() for h in self.mcp_allowed_hosts_raw.split(",") if h.strip()]
+
+    @property
+    def mcp_allowed_origins(self) -> list[str]:
+        return [o.strip() for o in self.mcp_allowed_origins_raw.split(",") if o.strip()]
 
 
 @lru_cache
