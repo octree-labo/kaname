@@ -57,6 +57,32 @@ frontend/ Next.js アプリケーション
 - **Free プランは入出力がモデルの学習に使われる。** デモは架空のデータで行い、実際のお客さまのデータを扱うときは Standard 以上のプランにすること。
 - テスト: `cd backend && pip install -r requirements-dev.txt && pytest`（PLaMo と DB を使わずに動く）
 
+## MCP サーバー（AI エージェント向け）
+
+Claude などの AI エージェントから kaname を使えるようにする MCP（Model Context Protocol）サーバー。バックエンドの中に組み込んでいる（`backend/app/mcp_server.py`）。
+
+- 入口: `https://kaname.ajesta.work/api/mcp/`（Streamable HTTP、stateless）。nginx は `/api/` をバックエンドへ通しているので、設定の追加は不要。
+- 認証: `Authorization: Bearer <MCP_API_TOKEN>`。`.env` の `MCP_API_TOKEN` が空なら MCP は使えない（503）。セッションCookie・Google ログインは使わない。
+- **DB には書き込まない。** 読み取りと下書きだけ。受注の登録は人が画面で確認して行う。
+
+| ツール | 内容 |
+|---|---|
+| `search_partners` | 取引先をコード・名前で探す（連絡先は返さない） |
+| `search_products` | 商品をコード・品名で探す |
+| `search_orders` | 受注を受注番号・得意先・受注日・状態で探す |
+| `get_order` | 受注1件の明細と、発注・売上への引き継ぎ残 |
+| `check_inventory` | 商品ごとの在庫・引当・入荷予定・使える見込み |
+| `draft_order_from_text` | 注文文から受注伝票の下書きを作る（PLaMo。画面の取り込みと同じ回数の上限） |
+
+Claude Code からつなぐ例:
+
+```bash
+claude mcp add --transport http kaname https://kaname.ajesta.work/api/mcp/ \
+  --header "Authorization: Bearer <MCP_API_TOKEN>"
+```
+
+テスト: `cd backend && pytest tests/test_mcp_server.py`（DB と PLaMo を使わずに動く）
+
 ## セットアップ（ローカル開発）
 
 前提: PostgreSQL 15+, Python 3.12+, Node.js 22+
