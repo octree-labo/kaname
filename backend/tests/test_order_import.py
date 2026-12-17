@@ -428,3 +428,18 @@ def test_build_draft_drops_remarks_not_in_order_text():
     raw["remarks"] = "納品は午前中希望"
     text2 = text + "\n納品は午前中だと助かります。"
     assert build_draft(raw, REAL_PARTNERS, REAL_PRODUCTS, no_price, BASE, source_text=text2).remarks == "納品は午前中希望"
+
+
+def test_relative_delivery_date_overrides_wrong_ai_date():
+    """AI が「来週の火曜」を取り違えても、基準日から求めた日付を使う（2026-12-17 の本番で見つかった）。"""
+    thursday = date(2026, 12, 17)
+    d, note = order_import.resolve_delivery_date("2027-01-02", "来週の火曜", "来週の火曜までにお願いします。", thursday)
+    assert d == date(2026, 12, 22)
+    assert note and "2026-12-22" in note and "2027-01-02" in note
+
+    # AI と手元の計算が同じなら注意書きは付けない
+    assert order_import.resolve_delivery_date("2026-12-22", "来週の火曜", None, thursday) == (date(2026, 12, 22), None)
+    # 明日・明後日も同じ
+    assert order_import.resolve_delivery_date("2026-12-25", "明日", None, thursday)[0] == date(2026, 12, 18)
+    # はっきりした日付が書かれていればそちらを優先する
+    assert order_import.resolve_delivery_date(None, "来週の火曜（12/23）まで", None, thursday)[0] == date(2026, 12, 23)
